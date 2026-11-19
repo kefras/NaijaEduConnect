@@ -128,20 +128,39 @@ Residual risk:
 Multi-AZ does not replace backups or guarantee zero downtime.
 A reduced lab configuration has lower resilience.
 
-## Open Design Actions
+## Design Decisions Resolved
 
-- Align OpenAPI with cookie-session authentication.
-- Add issuer-subject mapping and shared sessions to the ERD.
-- Finalize booking retry behaviour.
-- Define reminder scheduling, safe retries, and cancellation races.
+- OpenAPI v0.2.0 uses browser sessions and CSRF protection.
+- The ERD includes issuer-subject identity mapping and shared sessions.
+- Booking retries use reconciliation; idempotent replay is deferred.
+- Reminder processing uses a PostgreSQL-backed worker and SES.
+- The ERD includes notification claims, leases, and retry fields.
+- The architecture includes the worker, SES, and worker database access.
+
+## Outstanding Design Actions
+
+- Define provider-token renewal coordination across app instances.
+- Define secure retry handling for provider revocation failures.
 - Finalize backup retention and recovery procedures.
-- Refine cost estimates for the exact deployment sizes.
-- Record acceptance checks for implementation.
+- Include worker compute and SES usage in cost assumptions.
+- Reconcile remaining outdated document references.
+
+## Implementation Acceptance Checks
+
+- Reject unauthorized roles and cross-user record access.
+- Verify session expiry, logout, account disablement, and CSRF protection.
+- Verify booking concurrency and uncertain-outcome reconciliation.
+- Verify notification claims, retries, cancellation, and crash recovery.
+- Test task replacement, database failover, and backup restoration.
+- Measure latency, error rates, and actual operating costs.
 
 ## Review Outcome
 
-The design has a useful foundation, but final sign-off
-remains pending until the open design actions are resolved.
+The selected authentication, booking-retry, and reminder
+designs are documented consistently across the main artefacts.
+
+Final design sign-off remains pending the outstanding actions.
+Recorded controls are not evidence of successful implementation.
 
 No penetration testing, failover testing, load testing,
 or backup-restoration testing has been completed.
