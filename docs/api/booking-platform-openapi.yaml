@@ -1,4 +1,1540 @@
-properties:
+openapi: 3.0.3
+info:
+  title: SIWES Booking Platform API
+  version: 0.2.1
+  description: 'Contract-first design draft aligned with Cognito managed login and
+    backend-for-frontend browser sessions. No backend implementation or security testing
+    is implied. The server URL is a placeholder. The frontend and API share one origin.
+    Cognito owns registration, email verification, password recovery and credential
+    entry; passwords and provider tokens are never submitted to or returned by this
+    API. Public registration provisions learner accounts only; admin role assignment
+    is controlled. Map identities by verified issuer and subject, never email alone.
+    Protected operations resolve a server-side session, enforce idle/absolute expiry
+    and revocation, load current account status and role, and check record ownership.
+    Browser cookies use Secure, HttpOnly, SameSite=Lax and Path=/ with no Domain attribute.
+    All state-changing protected requests require a session-bound CSRF token and exact
+    allowed Origin validation (or trusted Referer fallback; reject if neither verifies).
+    Cookie and CSRF security schemes in OpenAPI document credentials; actual enforcement
+    belongs in the backend. Public browsing requires no session. Use snake_case JSON,
+    RFC3339 instants with offsets, default pagination 20/max 100, and stable list
+    ordering. PUT replaces the documented editable representation. No hard deletion
+    of users/bookings. Unrelated private IDs are concealed with 404. Internal failures
+    must not expose secrets. Booking transitions are confirmed to cancelled or completed;
+    completion is internal after session end. Booking retries use authenticated booking-list reconciliation; reminder
+    execution follows the documented PostgreSQL worker design. No dashboard endpoint: compose role-filtered lists.
+    Performance and recovery targets remain unmeasured.'
+servers:
+- url: https://booking.example.com/api/v1
+  description: Placeholder only; not deployed.
+security:
+- sessionCookie: []
+tags:
+- name: Auth
+- name: Users
+- name: Availability
+- name: Bookings
+- name: Resources
+paths:
+  /auth/login:
+    get:
+      tags:
+      - Auth
+      operationId: startManagedLogin
+      summary: Start Cognito managed sign-in or registration
+      description: Create short-lived server-side login state, nonce and PKCE verifier.
+        Set an opaque protected pre-login correlation cookie and redirect to Cognito
+        authorization endpoint with S256 PKCE. Redirect URI is fixed and registered.
+        No arbitrary return URL is accepted. Authentication remains managed by Cognito.
+        Existing application session is not destroyed by merely visiting this route.
+        Protect against login-CSRF by binding callback to initiating browser.
+      security: []
+      responses:
+        '302':
+          description: Navigate the browser to managed login.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+              description: Trusted configured Cognito authorization URL, with generated
+                state/nonce/PKCE challenge.
+            Set-Cookie:
+              schema:
+                type: string
+              description: Short-lived Secure, HttpOnly, SameSite=Lax pre-login correlation
+                cookie; separate from authenticated session.
+            Cache-Control: &id001
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache authentication data.
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+  /auth/callback:
+    get:
+      tags:
+      - Auth
+      operationId: finishManagedLogin
+      summary: Handle the managed-login callback
+      description: 'Cognito redirects the browser here. Require the matching pre-login
+        cookie and one-time state; validate nonce and exchange code with PKCE verifier.
+        Enforce short lifetime and consume correlation state once; reject replay.
+        Use a maintained OIDC library to validate issuer, ID-token audience, signature,
+        expiry and nonce plus relevant access-token claims. Parameters: state required;
+        supply either code or error, never both. Invalid callback returns 400. On
+        verified identity, load or safely provision learner account keyed by issuer/subject;
+        disabled accounts return 403. Rotate session ID, store provider tokens encrypted,
+        issue session cookie and redirect to fixed same-origin /dashboard. Do not
+        log callback query strings. Failures must not issue an authenticated cookie.'
+      security: []
+      parameters:
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: code
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+      - name: error
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: error_description
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '302':
+          description: Successful sign-in; session established.
+          headers:
+            Location:
+              schema:
+                type: string
+                enum:
+                - /dashboard
+              description: Fixed same-origin destination.
+            Set-Cookie: &id002
+              schema:
+                type: string
+              description: 'Application session cookie: __Host-booking_session=<opaque>;
+                Secure; HttpOnly; SameSite=Lax; Path=/; no Domain. Clear with Max-Age=0
+                on logout. Multiple Set-Cookie header fields may be emitted.'
+            Cache-Control: *id001
+        '400':
+          $ref: '#/components/responses/400'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+  /auth/csrf:
+    get:
+      tags:
+      - Auth
+      operationId: issueCsrfToken
+      summary: Issue a session-bound CSRF token
+      description: Requires active application session. Generate a cryptographically
+        random synchronizer token and store its hash in the session. Return plaintext
+        token only here; client keeps it in memory and sends X-CSRF-Token on mutations.
+        Issuing a new token invalidates the previous token; frontend must fetch once
+        per initialization and coordinate refresh across concurrent requests/tabs,
+        refetching on CSRF expiry. Do not allow cross-origin reads; reject cross-site
+        Fetch Metadata where present. Never log token.
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          description: CSRF token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+          headers:
+            Cache-Control: *id001
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+  /auth/logout:
+    post:
+      tags:
+      - Auth
+      operationId: logout
+      summary: End application session and obtain managed logout URL
+      description: >-
+        Validate session, CSRF token and Origin before mutation.
+        Atomically revoke the local application session and create a durable
+        provider-revocation job before returning success. Clear the browser
+        cookie after commit. If this transaction cannot commit, return 503
+        rather than claiming successful logout.
+        Provider revocation uses at most three attempts within 15 minutes;
+        remote failure does not undo local logout. See the authentication
+        design for claim, retry, cleanup and failure-handling rules.
+        Return trusted Cognito logout_url constructed from configured domain,
+        app client and fixed allowlisted post-logout URI.
+        Frontend navigates the browser to this URL to finish managed logout.
+        Do not accept caller-supplied logout destinations.
+        Independent JWT verifiers may accept previously issued tokens until
+        expiry; logout does not promise global instantaneous revocation.
+        A repeated request with the cleared session gets 401; the client
+        should treat it as already locally signed out.
+      security:
+      - sessionCookie: []
+        csrfToken: []
+      responses:
+        '200':
+          description: Application session invalidated; navigate to logout_url to
+            finish managed logout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResult'
+          headers:
+            Set-Cookie: *id002
+            Cache-Control: *id001
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+  /users/me:
+    get:
+      tags:
+      - Users
+      summary: Read own account
+      description: All active authenticated roles. Private user fields are never returned
+        by public tutor endpoints.
+      operationId: getMe
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      security:
+      - sessionCookie: []
+    put:
+      tags:
+      - Users
+      summary: Replace editable profile
+      description: All active authenticated roles. Full replacement of full_name and
+        timezone only; email, role, identity and account status are not editable here.
+        Validate an IANA timezone. Requires a valid session-bound X-CSRF-Token and
+        validated Origin. Invalid CSRF or Origin returns 403 before mutation.
+      operationId: replaceMyProfile
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /users:
+    get:
+      tags:
+      - Users
+      summary: List accounts
+      description: Admin only. Stable order by created_at then id.
+      operationId: listUsers
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      security:
+      - sessionCookie: []
+  /users/{user_id}/access:
+    put:
+      tags:
+      - Users
+      summary: Replace user role and account status
+      description: Admin only. Reject demotion/disablement of the last active admin.
+        Reject tutor role removal while published future slots or future confirmed
+        sessions remain. Role assignment does not automatically create a tutor profile.
+        Requires a valid session-bound X-CSRF-Token and validated Origin. Invalid
+        CSRF or Origin returns 403 before mutation.
+      operationId: replaceUserAccess
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema: &id003
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountInput'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /tutors:
+    get:
+      tags:
+      - Users
+      summary: Browse public tutor profiles
+      description: Public. Active tutors only; excludes email and identity-provider
+        identifiers. Optional subject filter is case-insensitive exact match. Stable
+        order by id.
+      operationId: listTutors
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicTutorPage'
+        '400':
+          $ref: '#/components/responses/400'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - name: subject
+        in: query
+        required: false
+        schema:
+          type: string
+  /tutors/{tutor_profile_id}:
+    get:
+      tags:
+      - Users
+      summary: Read a public tutor profile
+      description: Public. Only profiles of active tutors are visible.
+      operationId: getTutor
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicTutor'
+        '400':
+          $ref: '#/components/responses/400'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      security: []
+      parameters:
+      - name: tutor_profile_id
+        in: path
+        required: true
+        schema: *id003
+  /users/me/tutor-profile:
+    put:
+      tags:
+      - Users
+      summary: Create or replace own tutor profile
+      description: Tutor only. Idempotent upsert with a stable profile ID; returns
+        200 whether creating or replacing the profile. Full replacement of editable
+        fields. Requires a valid session-bound X-CSRF-Token and validated Origin.
+        Invalid CSRF or Origin returns 403 before mutation.
+      operationId: upsertTutorProfile
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TutorProfile'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TutorProfileInput'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /availability:
+    get:
+      tags:
+      - Availability
+      summary: Browse bookable slots
+      description: Public. Returns future, published slots of active tutors without
+        confirmed/completed reservations. Results can change before booking. start_at
+        is inclusive and end_before exclusive on starts_at; both are optional RFC3339
+        instants. Stable order starts_at then id.
+      operationId: browseAvailability
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotPage'
+        '400':
+          $ref: '#/components/responses/400'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - name: tutor_profile_id
+        in: query
+        required: false
+        schema: *id003
+      - name: start_at
+        in: query
+        required: false
+        schema: &id004
+          type: string
+          format: date-time
+      - name: end_before
+        in: query
+        required: false
+        schema: *id004
+    post:
+      tags:
+      - Availability
+      summary: Create own availability slot
+      description: Tutor with a tutor profile only. Derive tutor ownership from the
+        session-authenticated user. Require ends_at > starts_at and future start.
+        Reject overlap with any existing slot of the same tutor; adjacent slots are
+        permitted. Requires a valid session-bound X-CSRF-Token and validated Origin.
+        Invalid CSRF or Origin returns 403 before mutation.
+      operationId: createSlot
+      responses:
+        '201':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Slot'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Relative URI of the created resource.
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlotInput'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /users/me/availability:
+    get:
+      tags:
+      - Availability
+      summary: List own slots
+      description: Tutor only. Includes own unpublished and reserved slots, ordered
+        starts_at then id.
+      operationId: listOwnAvailability
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      security:
+      - sessionCookie: []
+  /availability/{slot_id}:
+    get:
+      tags:
+      - Availability
+      summary: Read a slot
+      description: Owner tutor or admin only; otherwise conceal with 404. Learners
+        browse /availability.
+      operationId: getSlot
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Slot'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+    put:
+      tags:
+      - Availability
+      summary: Replace own slot details
+      description: Owner tutor only. Full replacement. Require future valid times;
+        reject overlaps. Reject changes when any confirmed/completed booking exists.
+        Coordinate with booking transactions. Requires a valid session-bound X-CSRF-Token
+        and validated Origin. Invalid CSRF or Origin returns 403 before mutation.
+      operationId: replaceSlot
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Slot'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlotInput'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+    delete:
+      tags:
+      - Availability
+      summary: Delete an unused slot
+      description: Owner tutor only. Allow deletion only for future slots with no
+        booking history; otherwise 409. Unpublish an unreserved slot with history
+        instead of deleting it. Requires a valid session-bound X-CSRF-Token and validated
+        Origin. Invalid CSRF or Origin returns 403 before mutation.
+      operationId: deleteSlot
+      responses:
+        '204':
+          description: No content.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: slot_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /bookings:
+    post:
+      tags:
+      - Bookings
+      summary: Book an available slot
+      description: Learner only. Derive learner_id from the authenticated server-side
+        session, never from request input. Atomically validate future published slot,
+        active tutor and no existing reservation. Enforce the Task 1.3 partial unique
+        index; map its conflict to 409 SLOT_UNAVAILABLE. Create reminder records in
+        the same transaction; delivery is asynchronous. No idempotency-key replay
+        contract is included in this version. Requires a valid session-bound X-CSRF-Token
+        and validated Origin. Invalid CSRF or Origin returns 403 before mutation.
+      operationId: createBooking
+      responses:
+        '201':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+              example:
+                id: 22222222-2222-4222-8222-222222222222
+                slot_id: 11111111-1111-4111-8111-111111111111
+                learner_id: 33333333-3333-4333-8333-333333333333
+                status: confirmed
+                cancelled_at: null
+                created_at: '2026-11-18T18:00:00Z'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Relative URI of the created resource.
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingInput'
+            example:
+              slot_id: 11111111-1111-4111-8111-111111111111
+      security:
+      - sessionCookie: []
+        csrfToken: []
+    get:
+      tags:
+      - Bookings
+      summary: List accessible bookings
+      description: Learners see their own bookings; tutors see bookings for their
+        slots; admins see all. Optional status filter; stable order created_at then
+        id.
+      operationId: listBookings
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - confirmed
+          - cancelled
+          - completed
+      security:
+      - sessionCookie: []
+  /bookings/{booking_id}:
+    get:
+      tags:
+      - Bookings
+      summary: Read an accessible booking
+      description: Booking learner, owning tutor, or admin. Conceal unrelated records
+        with 404.
+      operationId: getBooking
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: booking_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+  /bookings/{booking_id}/cancellation:
+    put:
+      tags:
+      - Bookings
+      summary: Cancel a future booking
+      description: 'Booking learner or admin only. No request body. Idempotent: repeat
+        cancellation returns the same cancelled booking. Confirmed future bookings
+        can be cancelled; completed or already-started sessions return 409. Set cancelled_at,
+        release reservation and cancel pending reminders atomically. Preserve history.
+        Requires a valid session-bound X-CSRF-Token and validated Origin. Invalid
+        CSRF or Origin returns 403 before mutation.'
+      operationId: cancelBooking
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: booking_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /bookings/{booking_id}/resources:
+    get:
+      tags:
+      - Resources
+      summary: List resources for a booking
+      description: Booking learner, owning tutor, or admin. List ready resources only;
+        cancelled learners retain access to their own historical booking resources.
+        New slot occupants gain no access to earlier bookings.
+      operationId: listBookingResources
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourcePage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: booking_id
+        in: path
+        required: true
+        schema: *id003
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      security:
+      - sessionCookie: []
+    post:
+      tags:
+      - Resources
+      summary: Upload a session resource
+      description: Owning tutor only, for confirmed/completed bookings. Multipart
+        upload of one PDF/JPEG/PNG, maximum 10 MiB file bytes. Validate actual file
+        type, filename, authorization and size. Respond only after stored and ready;
+        storage_key is never exposed. Failed uploads must not produce ready records.
+        Requires a valid session-bound X-CSRF-Token and validated Origin. Invalid
+        CSRF or Origin returns 403 before mutation.
+      operationId: uploadResource
+      responses:
+        '201':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Relative URI of the created resource.
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: booking_id
+        in: path
+        required: true
+        schema: *id003
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResourceUpload'
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /resources/{resource_id}:
+    get:
+      tags:
+      - Resources
+      summary: Read resource metadata
+      description: Associated booking learner, owning tutor, or admin. Conceal unrelated
+        records with 404.
+      operationId: getResource
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+    delete:
+      tags:
+      - Resources
+      summary: Delete a shared resource
+      description: Owning tutor or admin only. Coordinate metadata/object deletion
+        and deny subsequent download links. Previously issued signed links may remain
+        usable until expiry. Requires a valid session-bound X-CSRF-Token and validated
+        Origin. Invalid CSRF or Origin returns 403 before mutation.
+      operationId: deleteResource
+      responses:
+        '204':
+          description: No content.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+        csrfToken: []
+  /resources/{resource_id}/download:
+    get:
+      tags:
+      - Resources
+      summary: Obtain temporary file access
+      description: 'Associated booking learner, owning tutor, or admin. Recheck authorization
+        and readiness; return a private signed URL valid for at most five minutes.
+        Response must use Cache-Control: no-store.'
+      operationId: getDownload
+      responses:
+        '200':
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Download'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Do not cache private responses.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '429':
+          $ref: '#/components/responses/429'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema: *id003
+      security:
+      - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-booking_session
+      description: Opaque random browser credential; database stores only its hash.
+        Not a JWT. Server-side idle timeout 30 minutes, absolute lifetime 8 hours.
+        Renew identifier at authentication. Set Secure; HttpOnly; SameSite=Lax; Path=/
+        and no Domain.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Session-bound synchronizer token from GET /auth/csrf. Required
+        with session cookie on POST/PUT/DELETE operations. Also validate request Origin;
+        do not log token.
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+          required:
+          - code
+          - message
+          - request_id
+      required:
+      - error
+    User:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        full_name:
+          type: string
+        role: &id005
+          type: string
+          enum:
+          - learner
+          - tutor
+          - admin
+        account_status:
+          type: string
+          enum:
+          - active
+          - disabled
+        timezone:
+          type: string
+          example: Africa/Lagos
+        created_at: *id004
+      required:
+      - id
+      - email
+      - full_name
+      - role
+      - account_status
+      - timezone
+      - created_at
+    PublicTutor:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        full_name:
+          type: string
+        headline:
+          type: string
+        bio:
+          type: string
+        subject:
+          type: string
+      required:
+      - id
+      - full_name
+      - headline
+      - bio
+      - subject
+    TutorProfile:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        user_id: *id003
+        headline:
+          type: string
+        bio:
+          type: string
+        subject:
+          type: string
+      required:
+      - id
+      - user_id
+      - headline
+      - bio
+      - subject
+    TutorProfileInput:
+      type: object
+      additionalProperties: false
+      properties:
+        headline:
+          type: string
+          minLength: 1
+          maxLength: 160
+        bio:
+          type: string
+          maxLength: 5000
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required:
+      - headline
+      - bio
+      - subject
+    ProfileInput:
+      type: object
+      additionalProperties: false
+      properties:
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        timezone:
+          type: string
+          example: Africa/Lagos
+      required:
+      - full_name
+      - timezone
+    SlotInput:
+      type: object
+      additionalProperties: false
+      properties:
+        starts_at: *id004
+        ends_at: *id004
+        is_published:
+          type: boolean
+      required:
+      - starts_at
+      - ends_at
+      - is_published
+    Slot:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        tutor_profile_id: *id003
+        starts_at: *id004
+        ends_at: *id004
+        is_published:
+          type: boolean
+      required:
+      - id
+      - tutor_profile_id
+      - starts_at
+      - ends_at
+      - is_published
+    BookingInput:
+      type: object
+      additionalProperties: false
+      properties:
+        slot_id: *id003
+      required:
+      - slot_id
+    Booking:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        slot_id: *id003
+        learner_id: *id003
+        status:
+          type: string
+          enum:
+          - confirmed
+          - cancelled
+          - completed
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at: *id004
+      required:
+      - id
+      - slot_id
+      - learner_id
+      - status
+      - cancelled_at
+      - created_at
+    Resource:
+      type: object
+      additionalProperties: false
+      properties:
+        id: *id003
+        booking_id: *id003
+        uploaded_by: *id003
+        title:
+          type: string
+        original_filename:
+          type: string
+        content_type:
+          type: string
+          enum:
+          - application/pdf
+          - image/jpeg
+          - image/png
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+        upload_status:
+          type: string
+          enum:
+          - ready
+        created_at: *id004
+      required:
+      - id
+      - booking_id
+      - uploaded_by
+      - title
+      - original_filename
+      - content_type
+      - size_bytes
+      - upload_status
+      - created_at
+    Download:
+      type: object
+      additionalProperties: false
+      properties:
+        download_url:
+          type: string
+          format: uri
+        expires_at: *id004
+      required:
+      - download_url
+      - expires_at
+    AccountInput:
+      type: object
+      additionalProperties: false
+      properties:
+        role: *id005
+        account_status:
+          type: string
+          enum:
+          - active
+          - disabled
+      required:
+      - role
+      - account_status
+    UserPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - limit
+      - offset
+      - total
+    PublicTutorPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicTutor'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - limit
+      - offset
+      - total
+    SlotPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - limit
+      - offset
+      - total
+    BookingPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - limit
+      - offset
+      - total
+    ResourcePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Resource'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+      required:
+      - items
+      - limit
+      - offset
+      - total
+    ResourceUpload:
+      type: object
+      additionalProperties: false
+      properties:
         title:
           type: string
           minLength: 1

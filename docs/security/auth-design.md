@@ -129,9 +129,105 @@ If future features require provider API access or silent refresh,
 a separate design must define refresh-token rotation, concurrent
 refresh coordination, and recovery from uncertain outcomes.
 
+## Provider Revocation Failure Handling
+
+Local logout and provider revocation are separate operations.
+
+After validating the session, CSRF token, and Origin, the backend
+uses one PostgreSQL transaction to:
+
+1. Mark the application session revoked.
+2. Create one provider-revocation job for that session.
+3. Retain an encrypted copy of the refresh token in the job.
+
+Only after this transaction commits may the backend report
+successful local logout and clear the browser cookie.
+If the transaction fails, return a dependency error rather
+than claiming the session was invalidated.
+
+The backend may immediately attempt the durable job, with a
+3-second total network timeout. Otherwise, the background
+worker processes it. Provider failure does not undo logout.
+
+### Durable Job
+
+Use a provider_revocation_jobs table with:
+
+- id: UUID primary key.
+- session_id: UUID foreign key, unique.
+- encrypted_refresh_token: encrypted text, nullable after cleanup.
+- status: pending, processing, succeeded, or failed.
+- attempts: integer, initially zero.
+- next_attempt_at: timestamp.
+- claim_token: nullable UUID.
+- lease_expires_at: nullable timestamp.
+- deadline_at: timestamp, 15 minutes after creation.
+- last_error_code: nullable sanitized error code.
+- created_at: timestamp.
+
+The immediate handler and worker use the same atomic claim
+operation. Claim due work using a short database transaction,
+a unique claim token, and a 30-second lease.
+
+Commit the claim before contacting Cognito. Never hold a
+database transaction open during the network request.
+
+Increment attempts when claiming work. Only the current claim
+owner may record an outcome. Expired claims may be reclaimed
+within the attempt limit and deadline.
+
+### Retry Policy
+
+- Maximum: three attempts in total, including the immediate attempt.
+- Retry transient network errors, timeouts, HTTP 429, and HTTP 5xx.
+- First retry: after 1 minute.
+- Second retry: after 5 minutes.
+- Respect a longer Retry-After value when supplied.
+- Do not start an attempt after deadline_at.
+- Treat HTTP 200 as successful completion.
+- Other HTTP 4xx responses are terminal configuration/request errors.
+- Disable hidden HTTP-client retries so the attempt limit is explicit.
+
+A lost response is an uncertain outcome. A later attempt may
+repeat revocation of the same refresh token.
+
+### Cleanup and Access
+
+On success, terminal failure, exhausted attempts, or deadline
+expiry, erase the encrypted token and clear claim fields.
+
+Record and alert on terminal failures without logging tokens,
+client secrets, cookies, or authorization headers.
+
+Application and worker credentials must have only the access
+needed for their duties. Encryption keys are managed separately
+from PostgreSQL.
+
+Session cleanup must preserve records referenced by unfinished
+jobs. Terminal job metadata is retained for 7 days, then deleted.
+
+The existing background-worker service processes these jobs
+alongside reminders, using separate handlers and bounded batches.
+Revocation jobs must not starve reminder processing.
+
+Browser navigation to the trusted Cognito logout URL remains
+a separate step. Local logout does not claim that provider
+logout or global token revocation has completed.
+
+### Planned Verification
+
+- Provider outage does not restore a revoked local session.
+- A crash after the logout transaction leaves a recoverable job.
+- Concurrent handlers cannot both own the same live claim.
+- Lost responses can be retried safely.
+- Attempts and retention remain bounded.
+- Terminal jobs contain no retained refresh token.
+- Database failure does not produce a false logout-success response.
+
+These checks are planned and have not been executed.
+
 ## Remaining Work
 
-- Define secure retry handling for provider revocation failures.
 - Implement authentication, session management, and authorization.
 - Verify logout, expiry, role changes, account disablement,
   CSRF rejection, and cross-user access restrictions.
