@@ -95,9 +95,42 @@ verifiers until expiry unless additional revocation checks apply.
 - Cognito-managed screens handle registration, verification,
   credential entry, and password recovery.
 
+## Session Lifetime and Provider Tokens
+
+The initial version does not silently refresh Cognito tokens.
+
+Cognito establishes identity during sign-in. After successful
+authentication, the backend creates an independent application
+session stored in PostgreSQL.
+
+Every protected request checks the application session, current
+account status, role, ownership, and applicable business rules.
+
+- Idle timeout: 30 minutes.
+- Absolute lifetime: 8 hours from authentication.
+- Accepted authenticated activity may extend idle expiry,
+  but never beyond absolute expiry.
+- Expired or revoked sessions require a new login flow.
+- Provider-token expiry does not extend or renew an application
+  session and is not used as its expiry clock.
+- Provider tokens are never used as browser API credentials.
+- No application instance performs background provider refresh.
+- Retained provider tokens remain encrypted and are used only
+  where required for the documented logout/revocation process.
+
+Concurrent activity must update idle expiry atomically.
+An activity update must never clear revoked_at, revive an
+expired session, or extend absolute expiry.
+
+The backend does not require sticky sessions: either application
+instance reads the same PostgreSQL session record.
+
+If future features require provider API access or silent refresh,
+a separate design must define refresh-token rotation, concurrent
+refresh coordination, and recovery from uncertain outcomes.
+
 ## Remaining Work
 
-- Define provider-token renewal coordination across app instances.
 - Define secure retry handling for provider revocation failures.
 - Implement authentication, session management, and authorization.
 - Verify logout, expiry, role changes, account disablement,

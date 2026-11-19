@@ -220,7 +220,8 @@ See:
 
 - Include worker compute and SES usage explicitly in cost assumptions.
 - Reconcile outdated pending statements across the documents.
-- Finalize session token-renewal coordination across app instances.
+- Verify shared-session expiry and revocation across app instances;
+  silent provider-token refresh is outside the initial scope.
 - Confirm acceptance checks and record unresolved risks.
 
 ## Implementation Verification

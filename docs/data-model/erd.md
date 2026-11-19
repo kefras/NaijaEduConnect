@@ -327,8 +327,11 @@ These checks have not yet been executed.
 - Reminder scheduling, claims, and retries are documented.
 - Notification worker fields are included in this model.
 
-Session token-renewal coordination across application instances
-still requires a concrete design.
+The initial version does not silently refresh provider tokens.
+Application sessions use a 30-minute idle timeout and an
+8-hour absolute lifetime. Concurrent activity updates must
+not revive expired or revoked sessions or extend absolute expiry.
+See ../security/auth-design.md for the selected session policy.
 
 Migrations, database constraints, authorization, and worker
 behaviour require implementation and testing.
