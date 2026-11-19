@@ -32,7 +32,7 @@ flowchart TD
         subgraph Application["Private application subnets"]
             AppA["AZ A: Fargate application task"]
             AppB["AZ B: Fargate application task"]
-            Worker["Fargate reminder worker: one active task"]
+            Worker["Fargate background worker: reminders and revocation"]
         end
 
         subgraph Database["Isolated database subnets"]
@@ -72,14 +72,18 @@ flowchart TD
 ## Diagram Notes
 
 - The ALB is one managed load balancer spanning both public subnets.
-- The worker is one active task, placed in either application subnet.
+- The background worker initially runs as one active task,
+  placed in either application subnet.
+- The worker processes reminders and provider-revocation jobs.
 - Dotted worker-to-NAT connections represent alternative placements.
 - The worker uses the NAT route associated with its current subnet.
 - The worker has no connection from the ALB and no inbound listener.
 - Arrows summarize communication paths; responses return over
   established connections.
-- Browser redirects to Cognito during sign-in are separate from
-  the normal application request path.
+- Browser redirects to Cognito during sign-in and logout are separate
+  from the normal application request path.
+- Application and worker access to Cognito follows their outbound
+  HTTPS route through NAT and the internet gateway.
 
 ## Subnet Plan
 
@@ -149,6 +153,61 @@ The booking response does not wait for email delivery.
 See [Reminder Processing](reminder-processing.md) for retry,
 lease recovery, cancellation races, and delivery limitations.
 
+## Provider Revocation Processing Path
+
+1. The application validates the browser session, CSRF token,
+   and request Origin.
+2. One PostgreSQL transaction revokes the local session and
+   creates its durable provider-revocation job.
+3. That transaction transfers the refresh token into the
+   encrypted job payload and clears the session's retained
+   provider-token bundle.
+4. After commit, the application clears the browser cookie.
+5. The application may attempt the job immediately; otherwise,
+   the background worker claims it.
+6. The claim transaction commits before contacting Cognito.
+7. The handler calls the configured Cognito revocation endpoint
+   over HTTPS through its subnet's NAT gateway.
+8. It records the outcome using its current claim token.
+
+The immediate handler and worker share the same atomic claim
+mechanism. A live claim has a 30-second lease. Expired claims
+can be recovered within the attempt limit and deadline.
+
+Each job permits at most three attempts within 15 minutes.
+Each network attempt has a 3-second total timeout.
+Hidden HTTP-client retries must be disabled.
+
+Retry transient network failures, timeouts, HTTP 429, and HTTP 5xx.
+Schedule retries after 1 minute and then 5 minutes, respecting
+a longer Retry-After value without exceeding the deadline.
+
+Treat HTTP 200 as completion.
+Other HTTP 4xx responses are terminal request or configuration errors.
+
+Provider failure never restores a revoked local session.
+A failed local database transaction must not produce a
+logout-success response.
+
+Terminal outcomes erase the job's encrypted refresh token.
+A cleanup sweep also finalizes overdue or abandoned jobs,
+clears their token and claim fields, and records failure.
+
+Retain terminal metadata for 7 days. Session cleanup must
+preserve records referenced by unfinished jobs.
+
+Use separate bounded processing batches so revocation work
+does not starve reminder dispatch.
+
+Browser navigation to the trusted Cognito logout URL remains
+a separate step. Local logout does not imply successful provider
+logout or instantaneous revocation at independent JWT verifiers.
+
+The existing worker service processes both workloads.
+No additional ECS service, public listener, or subnet is introduced.
+
+See [Authentication Design](../security/auth-design.md).
+
 ## TLS Boundaries
 
 - Browser to ALB: HTTPS; TLS terminates at the ALB.
@@ -164,12 +223,26 @@ This design must not be described as end-to-end TLS.
 The frontend and backend share one origin.
 Cognito provides managed sign-in.
 
-The backend retains provider tokens and issues an opaque
+The backend handles the login callback and issues an opaque
 browser-session cookie. Shared sessions initially use PostgreSQL,
 allowing either application task to handle a request.
 
 Current database roles and account status govern authorization.
 State-changing browser requests require CSRF protection.
+
+Application sessions have a 30-minute idle timeout and an
+8-hour absolute lifetime. Accepted authenticated activity may
+extend idle expiry, but never beyond absolute expiry.
+
+Expired or revoked sessions require a new login flow.
+Concurrent activity must not revive expired or revoked sessions.
+
+The initial version does not silently refresh provider tokens.
+Provider-token expiry is separate from application-session expiry.
+
+Retained provider tokens are encrypted server-side.
+During logout, the refresh token moves into the durable revocation
+job and the session's retained provider-token bundle is cleared.
 
 Cognito, SES, and other regional managed services are not
 placed inside these subnets.
@@ -178,15 +251,30 @@ See [Authentication Design](../security/auth-design.md).
 
 ## Worker Permissions
 
-The worker uses a dedicated security group and task role.
+The background worker handles reminders and provider-revocation
+jobs through separate handlers and bounded batches.
 
-Its database user receives only the permissions required
-for reminder processing. Its AWS task role permits sending
-through the approved SES identity and accessing required
-supporting resources.
+It uses a dedicated security group, database user, and task role.
+
+Its database permissions cover notification processing and
+provider_revocation_jobs. Grant only the session access needed
+for controlled cleanup; exclude unrelated application data.
+
+Its AWS task role permits email through the approved SES identity
+and access to required secrets and encryption keys.
+
+Provider revocation uses the configured Cognito HTTPS endpoint
+and app-client authentication where required. IAM permissions
+do not replace Cognito app-client authentication.
+
+The worker can decrypt refresh tokens retained in revocation
+jobs. Encryption keys and app-client secrets are managed
+separately from PostgreSQL.
 
 Do not store AWS access keys in the image.
-Application users cannot invoke a public reminder-send endpoint.
+Never log tokens, cookies, client secrets, or authorization headers.
+
+No public reminder-send or revocation-job endpoint is exposed.
 
 ## Resilience
 
@@ -198,34 +286,53 @@ Application users cannot invoke a public reminder-send endpoint.
 - Configure the worker service with both application subnets.
 - Initially run one active worker; replacement can cause delay.
 - Recover abandoned work using database claim leases.
+- Treat one active worker as a desired deployment count;
+  correctness must tolerate temporary overlap during replacement.
+- Preserve revocation jobs across application and worker restarts.
+- Monitor failed and overdue reminders and revocation jobs.
 - Do not claim exactly-once email delivery.
 
 ## Related Design Decisions
 
-- Containers: ECS Fargate for the application and reminder worker.
+- Containers: ECS Fargate for the application and background worker.
 - Authentication: Cognito with backend-managed browser sessions.
 - Database: RDS PostgreSQL with booking integrity constraints.
 - Booking retries: reconcile uncertain outcomes through the
   authenticated learner's booking list.
 - Reminders: PostgreSQL-backed work queue and SES delivery.
+- Provider revocation: durable PostgreSQL jobs processed by the
+  application or shared background worker with bounded retries.
+- Provider-token renewal: no silent refresh in the initial version.
 
 See:
+
 - [Architecture Decisions](../adr/)
 - [Booking Retries](booking-retries.md)
 - [Reminder Processing](reminder-processing.md)
+- [Authentication Design](../security/auth-design.md)
+- [Data Model](../data-model/erd.md)
 - [Threat Model](../security/threat-model.md)
 - [Targets and Cost](targets-and-cost.md)
 
 ## Remaining Design Review
 
-- Include worker compute and SES usage explicitly in cost assumptions.
+- Include shared-worker compute, SES usage, and supporting
+  secret/key access explicitly in cost assumptions.
+- Ensure the ERD includes provider_revocation_jobs and nullable
+  session provider-token storage after cleanup.
 - Reconcile outdated pending statements across the documents.
-- Verify shared-session expiry and revocation across app instances;
-  silent provider-token refresh is outside the initial scope.
+- Finalize backup retention and recovery procedures.
 - Confirm acceptance checks and record unresolved risks.
 
 ## Implementation Verification
 
 Networking, TLS, authorization, booking concurrency, reminder
-processing, failover, and restoration still require implementation
-and testing.
+processing, session expiry, durable revocation, token cleanup,
+failover, and restoration require implementation and testing.
+
+Verify session expiry and revocation across application instances.
+Verify worker recovery, claim ownership, retry limits, deadline
+cleanup, and fair processing of both background workloads.
+
+No deployment, security-test result, recovery measurement, or
+availability result is claimed by this document.
