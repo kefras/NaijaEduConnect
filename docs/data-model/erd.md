@@ -123,7 +123,7 @@ erDiagram
         timestamptz created_at
     }
 
-    NOTIFICATIONS {
+        NOTIFICATIONS {
         uuid id PK
         uuid booking_id FK
         uuid recipient_id FK
@@ -131,8 +131,12 @@ erDiagram
         varchar channel
         varchar status
         timestamptz scheduled_at
+        timestamptz next_attempt_at
         timestamptz sent_at "nullable"
         integer attempts
+        uuid claim_token "nullable"
+        timestamptz lease_expires_at "nullable"
+        varchar provider_message_id "nullable"
         text last_error "nullable"
         timestamptz created_at
     }
@@ -328,3 +332,22 @@ resources, reminders, and sessions into related tables.
 Primary keys identify records, foreign keys connect them,
 and database constraints protect important integrity rules.
 Backend authorization remains necessary on every protected request.
+
+## Reminder Worker Alignment
+
+See [Reminder Processing](../architecture/reminder-processing.md).
+
+- Enforce uniqueness on
+  (booking_id, recipient_id, type, channel).
+- Initialize next_attempt_at to scheduled_at.
+- Claim due work atomically using short transactions.
+- Populate claim_token and lease_expires_at while processing.
+- Only the current claim owner may finalize its attempt.
+- Clear claim and lease fields when processing ends.
+- Recover eligible work after an expired lease.
+- Record provider_message_id when SES accepts the email.
+- sent_at records provider acceptance, not confirmed delivery.
+- Store only sanitized error details.
+- Add indexes supporting due-work and expired-lease lookup.
+- Email retries may cause duplicates after uncertain outcomes;
+  exactly-once delivery is not guaranteed.
