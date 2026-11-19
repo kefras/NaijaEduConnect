@@ -123,7 +123,7 @@ erDiagram
         timestamptz created_at
     }
 
-        NOTIFICATIONS {
+    NOTIFICATIONS {
         uuid id PK
         uuid booking_id FK
         uuid recipient_id FK
@@ -227,8 +227,10 @@ The backend maps this specific reservation conflict to
 | Rebooking after cancellation | Allowed if the future slot remains eligible |
 | Concurrent reservation attempts | At most one succeeds |
 
-Booking retry replay is a separate concern and remains
-pending API design alignment.
+Booking retry behaviour uses reconciliation through the
+learner's bookings. Idempotency-key replay is deferred.
+
+See [Booking Retries](../architecture/booking-retries.md).
 
 ## Identity Mapping
 
@@ -298,8 +300,9 @@ Reminder processing must recheck booking status before dispatch.
 Cancellation must suppress pending reminders where possible.
 
 Worker coordination, safe retries, duplicate delivery handling,
-and cancellation-versus-dispatch races require a separate
-reminder-processing design.
+and cancellation-versus-dispatch races are documented in
+[Reminder Processing](../architecture/reminder-processing.md).
+Implementation and verification remain pending.
 
 ## Planned Verification
 
@@ -316,13 +319,19 @@ reminder-processing design.
 
 These checks have not yet been executed.
 
-## Remaining Design Work
+## Design Alignment Status
 
-- Align OpenAPI with cookie sessions and CSRF handling.
-- Finalize booking retry behaviour.
-- Finalize reminder scheduling and worker coordination.
-- Define session token-renewal coordination across app instances.
-- Implement migrations and verify constraints in Week 3.
+- OpenAPI v0.2.0 documents cookie sessions and CSRF protection.
+- Identity mapping and shared sessions are included in this model.
+- Booking retries use the documented reconciliation approach.
+- Reminder scheduling, claims, and retries are documented.
+- Notification worker fields are included in this model.
+
+Session token-renewal coordination across application instances
+still requires a concrete design.
+
+Migrations, database constraints, authorization, and worker
+behaviour require implementation and testing.
 
 ## Learning Outcome
 
