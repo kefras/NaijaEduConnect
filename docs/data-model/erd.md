@@ -1,25 +1,55 @@
-Phase: Design and Architecture
-Status: Proposed database design; implementation and testing are planned for Week 3.
-Objective
-Design the data structure supporting user accounts, tutor availability, session bookings, resource sharing, and reminders. The model identifies the required entities, fields, primary keys, foreign keys, and relationships, with database-level protection against double-booking.
-Design Assumptions
-• Each user has one role initially: learner, tutor, or admin.
-• Each tutor can publish multiple individual session slots.
-• Each booking connects one learner to one slot.
-• Cancelled bookings remain in the database as history.
-• A cancelled future slot can be booked again.
-• Resources belong to a specific booking so that access remains associated with its participants.
-• Authentication-related fields will be finalized after the authentication design tasks.
-Entities and Their PurposesEntityTablePurposeRolerolesStores the supported user roles.UserusersStores account identity, contact details, and account status.TutorProfiletutor_profilesStores tutor-specific information and teaching subject.Availability / SlotslotsStores the session times offered by tutors.BookingbookingsRecords learners’ reservations and booking status.Resource / FileresourcesStores metadata for files shared for a booking.NotificationnotificationsTracks reminder scheduling, recipients, and delivery outcomes.
-Keys and Data Types
-• PK — Primary key: Uniquely identifies a record.
-• FK — Foreign key: References a record in another table.
-• UK — Unique key: Prevents duplicate values.
-• UUID: Identifier used for records and their relationships.
-• TIMESTAMPTZ: Stores a specific instant; session times are displayed in the user’s selected time zone.
-• Fields are required unless described as nullable.
-Entity-Relationship Diagram
+# Booking Platform — Data Model and ERD
 
+Phase: Design and Architecture
+Status: Authentication-aligned design draft; implementation
+and database testing are pending.
+
+## Objective
+
+Model users, roles, tutor availability, bookings, shared
+resources, reminders, and browser sessions.
+
+## Design Assumptions
+
+- Each user has one role: learner, tutor, or admin.
+- Each session slot belongs to one tutor.
+- Each booking reserves one slot for one learner.
+- Cancelled bookings remain as history.
+- Eligible cancelled slots can be booked again.
+- Resources belong to a specific booking.
+- Cognito establishes identity; application database roles
+  and account status govern authorization.
+- Shared browser sessions are stored in PostgreSQL initially.
+
+## Entities
+
+| Entity | Table | Purpose |
+|---|---|---|
+| Role | roles | Supported application roles |
+| User | users | Account and verified identity mapping |
+| TutorProfile | tutor_profiles | Tutor-specific information |
+| Slot | slots | Offered session times |
+| Booking | bookings | Reservations and their history |
+| Resource | resources | Shared-file metadata |
+| Notification | notifications | Reminder scheduling and delivery |
+| Session | sessions | Server-side browser sessions |
+
+## Diagram Key
+
+- PK: Primary key.
+- FK: Foreign key.
+- UK: Unique key.
+- ||: Exactly one.
+- o|: Zero or one.
+- o{: Zero or many.
+- Fields are required unless marked nullable.
+- UUID identifies records.
+- TIMESTAMPTZ represents an instant, displayed using the
+  user's selected time zone.
+
+## Entity-Relationship Diagram
+
+```mermaid
 erDiagram
     ROLES ||--o{ USERS : classifies
     USERS ||--o| TUTOR_PROFILES : has
@@ -30,6 +60,7 @@ erDiagram
     USERS ||--o{ RESOURCES : uploads
     BOOKINGS ||--o{ NOTIFICATIONS : generates
     USERS ||--o{ NOTIFICATIONS : receives
+    USERS ||--o{ SESSIONS : has
 
     ROLES {
         uuid id PK
@@ -41,7 +72,8 @@ erDiagram
         uuid role_id FK
         varchar email UK
         varchar full_name
-        varchar auth_subject UK "nullable pending auth design"
+        varchar auth_issuer
+        varchar auth_subject
         varchar account_status
         varchar timezone
         timestamptz created_at
@@ -104,34 +136,195 @@ erDiagram
         text last_error "nullable"
         timestamptz created_at
     }
-RelationshipsRelationshipCardinality and meaningRole → UserOne role can classify many users; each user has one role.User → TutorProfileA user can have zero or one tutor profile; each profile belongs to one user.TutorProfile → SlotA tutor profile can offer many slots; each slot belongs to one tutor profile.User → BookingA learner can make many bookings; each booking identifies one learner.Slot → BookingA slot can have multiple historical bookings, but no more than one confirmed or completed booking.Booking → ResourceA booking can have many resources; each resource belongs to one booking.User → ResourceEach resource identifies the user who uploaded it.Booking → NotificationA booking can generate multiple notifications.User → NotificationA user can receive many notifications; each notification has one recipient.
-The tutor for a booking is found through Booking → Slot → TutorProfile → User, avoiding a duplicate tutor reference in the booking record.
-Status ValuesFieldAllowed valuesroles.namelearner, tutor, adminusers.account_statusactive, disabledbookings.statusconfirmed, cancelled, completedresources.upload_statuspending, ready, failednotifications.statuspending, processing, sent, failed, cancellednotifications.channelemail initiallynotifications.typesession_reminder initially
-These values will be enforced using database constraints or equivalent schema definitions.
-Core Rule: Prevent Double-Booking
-The database must prevent two confirmed bookings for the same slot, even when requests arrive simultaneously.
-A simple unique constraint on bookings.slot_id would prevent rebooking after cancellation because the cancelled record remains. The proposed PostgreSQL design therefore uses a partial unique index:
 
+    SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        varchar session_token_hash UK
+        text encrypted_provider_tokens
+        varchar csrf_token_hash
+        timestamptz created_at
+        timestamptz last_seen_at
+        timestamptz idle_expires_at
+        timestamptz absolute_expires_at
+        timestamptz revoked_at "nullable"
+    }
+```
+
+## Foreign-Key Mapping
+
+| Foreign key | Referenced key |
+|---|---|
+| users.role_id | roles.id |
+| tutor_profiles.user_id | users.id |
+| slots.tutor_profile_id | tutor_profiles.id |
+| bookings.slot_id | slots.id |
+| bookings.learner_id | users.id |
+| resources.booking_id | bookings.id |
+| resources.uploaded_by | users.id |
+| notifications.booking_id | bookings.id |
+| notifications.recipient_id | users.id |
+| sessions.user_id | users.id |
+
+## Relationships
+
+- One role classifies many users.
+- A user has zero or one tutor profile.
+- A tutor profile offers zero or many slots.
+- A learner can have many bookings.
+- A slot can have several historical bookings, but at most
+  one confirmed or completed booking.
+- Each resource belongs to one booking and records its uploader.
+- Each notification belongs to one booking and one recipient.
+- A user can have multiple browser sessions.
+
+The tutor for a booking is determined through:
+Booking → Slot → TutorProfile → User.
+
+A new learner booking a previously cancelled slot must not
+gain access to resources belonging to an earlier booking.
+
+## Allowed Status Values
+
+| Field | Allowed values |
+|---|---|
+| roles.name | learner, tutor, admin |
+| users.account_status | active, disabled |
+| bookings.status | confirmed, cancelled, completed |
+| resources.upload_status | pending, ready, failed |
+| notifications.status | pending, processing, sent, failed, cancelled |
+| notifications.channel | email initially |
+| notifications.type | session_reminder initially |
+
+Enforce allowed values using database constraints.
+
+## Preventing Double-Booking
+
+Use a PostgreSQL partial unique index:
+
+```sql
 CREATE UNIQUE INDEX uq_bookings_reserved_slot
 ON bookings (slot_id)
 WHERE status IN ('confirmed', 'completed');
-Both slot_id and status must be non-null.
-This rule preserves completed session history and allows cancelled bookings to remain without blocking a new reservation.SituationExpected resultFirst confirmed booking for a slotAllowedSecond confirmed booking for the same slotRejectedCancelled booking followed by a new confirmed bookingAllowed if other booking conditions are satisfiedTwo simultaneous booking requestsAt most one confirmed booking commits successfully
-The backend will handle the specific booking constraint violation and return 409 Conflict. Availability checks improve the user experience, while the database constraint provides the final protection.
-Additional Integrity and Access RulesRulePlanned enforcementA slot must end after it startsDatabase check: ends_at > starts_at.A tutor cannot offer overlapping slotsPostgreSQL time-range exclusion constraint, finalized during schema implementation.A user can have only one tutor profileUnique constraint on tutor_profiles.user_id.Email addresses must be uniqueConsistent email normalization followed by database uniqueness.Foreign-key references must existDatabase foreign-key constraints.Only eligible tutors can own tutor profilesBackend role validation.Only active learners can create learner bookingsBackend role and account-status checks.Only future, published slots can be bookedBackend validation coordinated with slot changes through transactions.Reserved slot times cannot be silently changedControlled backend workflow with transaction protection.Cancellation status and timestamp must agreeDatabase check requiring cancelled_at only when status is cancelled.File size must be positiveDatabase check: size_bytes > 0.Notification attempts cannot be negativeDatabase check: attempts >= 0.Resources must be accessible only to authorized usersBackend checks against the resource’s booking and participants.Cancelled bookings must not trigger remindersCancellation workflow and a final booking-status check before dispatch.Referenced booking history must be preservedRestrict hard deletion of referenced records.
-Preventing overlapping tutor slots is separate from preventing multiple bookings for the same slot; both rules are required.
-Resource Storage and Authentication Notes
-Uploaded files will be stored in file or object storage. The database stores their metadata and storage keys rather than permanent public download links.
-The proposed auth_subject field will connect a user to a managed identity provider if that model is selected. Password storage and identity mapping remain decisions for Tasks 1.5 and 1.6.
-Dashboards do not require separate tables initially; their contents can be retrieved from existing users, slots, bookings, resources, and notifications.
-Planned Validation in Week 3
-1. Confirm that invalid foreign-key references are rejected.
-2. Confirm that duplicate tutor profiles are rejected.
-3. Confirm that slots with invalid or overlapping times are rejected.
-4. Submit concurrent bookings and verify that only one succeeds.
-5. Cancel a booking and verify that the future slot can be booked again.
-6. Verify that a new learner cannot access a previous learner’s booking resources.
-7. Verify that cancelled bookings do not generate new reminder dispatches.
-These checks are planned and have not yet been executed.
-Learning Outcome
-This design separates account information, tutor availability, reservations, files, and reminders into related tables. Primary keys identify records, foreign keys connect them, and database constraints protect important rules independently of frontend behaviour. The ERD will guide the database migrations and backend implementation in Week 3.
+```
+
+Both slot_id and status must be NOT NULL.
+
+This prevents multiple confirmed/completed reservations for
+one slot while retaining cancelled booking history.
+
+The backend maps this specific reservation conflict to
+409 Conflict.
+
+| Scenario | Expected result |
+|---|---|
+| First reservation | Allowed if the slot is eligible |
+| Second reservation for the same slot | Rejected |
+| Rebooking after cancellation | Allowed if the future slot remains eligible |
+| Concurrent reservation attempts | At most one succeeds |
+
+Booking retry replay is a separate concern and remains
+pending API design alignment.
+
+## Identity Mapping
+
+Use the verified issuer and subject together to identify
+an application account.
+
+```sql
+ALTER TABLE users
+ADD CONSTRAINT uq_users_identity
+UNIQUE (auth_issuer, auth_subject);
+```
+
+Both fields are required for provisioned application users.
+Neither field is individually marked unique.
+
+Do not automatically link accounts by matching email alone.
+Normalize email consistently before enforcing uniqueness.
+
+Cognito handles authentication credentials; this application
+model does not store user passwords.
+
+## Browser Sessions
+
+- Generate a cryptographically random browser session token.
+- Store only its hash in session_token_hash.
+- Encrypt retained provider tokens server-side.
+- Manage encryption keys separately from the database.
+- Store a hash of the session-bound CSRF token.
+- Renew the session identifier after authentication.
+- Proposed idle timeout: 30 minutes.
+- Proposed absolute lifetime: 8 hours.
+- Reject revoked sessions or sessions past either expiry.
+- Idle expiry must never exceed absolute expiry.
+- Disabling an account revokes its sessions.
+- Check current account status and permissions on protected requests.
+- Never expose session records or provider tokens through
+  ordinary user, booking, or resource endpoints.
+- Remove expired session records through a controlled cleanup job.
+
+## Additional Integrity and Access Rules
+
+| Rule | Planned enforcement |
+|---|---|
+| Slot ends after it starts | Database check |
+| Tutor slots cannot overlap | PostgreSQL time-range exclusion constraint |
+| One tutor profile per user | Unique user_id |
+| Referenced records must exist | Foreign keys |
+| Only tutors own tutor profiles | Backend role checks |
+| Only active learners create bookings | Backend account and role checks |
+| Only future published slots can be booked | Transaction-coordinated validation |
+| Reserved slot times cannot silently change | Controlled transactional workflow |
+| cancelled_at exists exactly when status is cancelled | Database check |
+| File size is positive | Database check |
+| Notification attempts are nonnegative | Database check |
+| Resource access follows booking permissions | Backend ownership and role checks |
+| Referenced booking history is preserved | Restricted hard deletion |
+
+Foreign keys do not enforce roles, ownership, or all business rules.
+
+## Resources and Notifications
+
+Store uploaded file bytes in private object storage.
+Store metadata and storage keys in PostgreSQL, not permanent
+public download URLs.
+
+Reminder processing must recheck booking status before dispatch.
+Cancellation must suppress pending reminders where possible.
+
+Worker coordination, safe retries, duplicate delivery handling,
+and cancellation-versus-dispatch races require a separate
+reminder-processing design.
+
+## Planned Verification
+
+1. Reject invalid foreign-key references.
+2. Reject duplicate tutor profiles and identity pairs.
+3. Reject invalid or overlapping slots.
+4. Confirm concurrent booking attempts cannot double-book.
+5. Confirm cancellation permits eligible rebooking.
+6. Deny cross-user resource access.
+7. Verify session expiry and revocation.
+8. Verify disabled accounts cannot use existing sessions.
+9. Verify session data and provider tokens are not exposed.
+10. Verify reminder cancellation and retry behaviour.
+
+These checks have not yet been executed.
+
+## Remaining Design Work
+
+- Align OpenAPI with cookie sessions and CSRF handling.
+- Finalize booking retry behaviour.
+- Finalize reminder scheduling and worker coordination.
+- Define session token-renewal coordination across app instances.
+- Implement migrations and verify constraints in Week 3.
+
+## Learning Outcome
+
+The model separates identity, availability, reservations,
+resources, reminders, and sessions into related tables.
+
+Primary keys identify records, foreign keys connect them,
+and database constraints protect important integrity rules.
+Backend authorization remains necessary on every protected request.
