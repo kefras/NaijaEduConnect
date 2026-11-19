@@ -23,9 +23,11 @@ requests require CSRF protection and appropriate origin checks.
 - Store shared sessions in PostgreSQL initially.
 - Store a hash of the random session identifier.
 - Encrypt retained provider tokens at rest.
+- Manage encryption keys separately from the database.
 - Renew the session identifier after authentication.
 - Proposed idle timeout: 30 minutes.
 - Proposed absolute session lifetime: 8 hours.
+- Idle expiry must never exceed absolute expiry.
 - Require MFA for administrator accounts.
 - Never log passwords, tokens, authorization codes, or session IDs.
 
@@ -35,6 +37,7 @@ The application database is authoritative for roles and
 account status.
 
 Every protected request checks:
+
 1. Session validity.
 2. Current account status.
 3. Required role or permission.
@@ -59,6 +62,10 @@ do not replace backend authorization.
 | Delete resources | No | Their sessions | Yes |
 | Manage roles and account status | No | No | Yes |
 
+Role checks do not replace ownership checks. A learner cannot
+access another learner's bookings, and a tutor cannot manage
+another tutor's availability.
+
 ## Account Lifecycle
 
 Public registration creates learners only. Administrators
@@ -69,20 +76,36 @@ Disabling an account invalidates its application sessions.
 Read current permissions on each protected request so role
 changes apply to subsequent requests.
 
-Logout invalidates the local session, clears its cookie,
-revokes the relevant refresh capability, and ends the
-Cognito managed-login session where supported.
+Logout invalidates the local session and clears its cookie.
+The backend attempts provider refresh-token revocation and
+returns a trusted Cognito logout URL for browser navigation.
+
+Local logout must not depend on successful provider communication.
+Provider revocation failures require bounded, secure retry handling.
 
 Previously issued tokens may remain valid at independent
 verifiers until expiry unless additional revocation checks apply.
 
-## Pending Alignment
+## Design Alignment Status
 
-- Replace provisional bearer authentication in OpenAPI
-  with the browser-session cookie model.
-- Document login start, callback, logout, and CSRF handling.
-- Document Cognito-managed registration and recovery.
-- Add issuer-subject identity mapping to the data model.
-- Add shared session storage to the data model.
+- OpenAPI v0.2.0 documents managed-login start, callback,
+  CSRF-token issuance, and logout using browser sessions.
+- The data model includes issuer-subject identity mapping
+  and shared server-side sessions.
+- Cognito-managed screens handle registration, verification,
+  credential entry, and password recovery.
+
+## Remaining Work
+
+- Define provider-token renewal coordination across app instances.
+- Define secure retry handling for provider revocation failures.
+- Implement authentication, session management, and authorization.
 - Verify logout, expiry, role changes, account disablement,
   CSRF rejection, and cross-user access restrictions.
+
+## Related Documents
+
+- [Data Model](../data-model/erd.md)
+- [API Contract](../api/booking-platform-openapi.yaml)
+- [Target Architecture](../architecture/target-architecture.md)
+- [Threat Model](threat-model.md)
