@@ -139,9 +139,9 @@ A reduced lab configuration has lower resilience.
 
 ## Outstanding Design Actions
 
-- Define provider-token renewal coordination across app instances.
-- Define secure retry handling for provider revocation failures.
-- Finalize backup retention and recovery procedures.
+- Initial sessions use fixed absolute expiry without silent provider-token refresh.
+- Provider revocation uses durable jobs with bounded retries; see [Authentication Design](auth-design.md).
+- Backup and recovery procedures are defined in [Backup and Recovery](../operations/backup-recovery.md); implementation and restore testing remain outstanding.
 - Include worker compute and SES usage in cost assumptions.
 - Reconcile remaining outdated document references.
 

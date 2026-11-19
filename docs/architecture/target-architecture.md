@@ -318,10 +318,9 @@ See:
 
 - Include shared-worker compute, SES usage, and supporting
   secret/key access explicitly in cost assumptions.
-- Ensure the ERD includes provider_revocation_jobs and nullable
-  session provider-token storage after cleanup.
+- Verify the implemented revocation-job schema and token cleanup against the ERD.
 - Reconcile outdated pending statements across the documents.
-- Finalize backup retention and recovery procedures.
+- Implement and test [Backup and Recovery](../operations/backup-recovery.md).
 - Confirm acceptance checks and record unresolved risks.
 
 ## Implementation Verification
