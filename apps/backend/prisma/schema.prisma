@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  active
+  disabled
+
+  @@map("account_status")
+}
+
+enum BookingStatus {
+  confirmed
+  cancelled
+  completed
+
+  @@map("booking_status")
+}
+
+model Role {
+  id    String @id @default(uuid()) @db.Uuid
+  name  String @unique @db.VarChar(20)
+  users User[]
+
+  @@map("roles")
+}
+
+model User {
+  id            String        @id @default(uuid()) @db.Uuid
+  roleId        String        @map("role_id") @db.Uuid
+  email         String        @unique @db.VarChar(254)
+  fullName      String        @map("full_name") @db.VarChar(160)
+  authIssuer    String        @map("auth_issuer") @db.VarChar(255)
+  authSubject   String        @map("auth_subject") @db.VarChar(255)
+  accountStatus AccountStatus @default(active) @map("account_status")
+  timezone      String        @default("Africa/Lagos") @db.VarChar(100)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  tutorProfile TutorProfile?
+  bookings     Booking[]     @relation("LearnerBookings")
+
+  @@unique([authIssuer, authSubject])
+  @@index([roleId])
+  @@map("users")
+}
+
+model TutorProfile {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  headline  String   @db.VarChar(160)
+  bio       String   @db.Text
+  subject   String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  slots Slot[]
+
+  @@map("tutor_profiles")
+}
+
+model Slot {
+  id             String   @id @default(uuid()) @db.Uuid
+  tutorProfileId String   @map("tutor_profile_id") @db.Uuid
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(6)
+  isPublished    Boolean  @default(false) @map("is_published")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tutorProfile TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Restrict)
+  bookings     Booking[]
+
+  @@index([tutorProfileId, startsAt])
+  @@map("slots")
+}
+
+model Booking {
+  id          String        @id @default(uuid()) @db.Uuid
+  slotId      String        @map("slot_id") @db.Uuid
+  learnerId   String        @map("learner_id") @db.Uuid
+  status      BookingStatus @default(confirmed)
+  cancelledAt DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  slot    Slot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  learner User @relation("LearnerBookings", fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, createdAt, id])
+  @@index([slotId])
+  @@map("bookings")
+}
