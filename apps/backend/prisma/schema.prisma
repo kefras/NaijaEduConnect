@@ -45,6 +45,7 @@ model User {
   role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
   tutorProfile TutorProfile?
   bookings     Booking[]     @relation("LearnerBookings")
+  sessions     Session[]
 
   @@unique([authIssuer, authSubject])
   @@index([roleId])
@@ -97,4 +98,43 @@ model Booking {
   @@index([learnerId, createdAt, id])
   @@index([slotId])
   @@map("bookings")
+}
+
+model Session {
+  id                      String    @id @default(uuid()) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  sessionTokenHash        String    @unique @map("session_token_hash") @db.VarChar(255)
+  encryptedProviderTokens String?   @map("encrypted_provider_tokens") @db.Text
+  csrfTokenHash           String    @map("csrf_token_hash") @db.VarChar(255)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt              DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  idleExpiresAt           DateTime  @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt       DateTime  @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt               DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  providerRevocationJob ProviderRevocationJob?
+
+  @@index([userId])
+  @@index([idleExpiresAt])
+  @@map("sessions")
+}
+
+model ProviderRevocationJob {
+  id                    String    @id @default(uuid()) @db.Uuid
+  sessionId             String    @unique @map("session_id") @db.Uuid
+  encryptedRefreshToken String?   @map("encrypted_refresh_token") @db.Text
+  status                String    @default("pending") @db.VarChar(20)
+  attempts              Int       @default(0)
+  nextAttemptAt         DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  claimToken            String?   @map("claim_token") @db.Uuid
+  leaseExpiresAt        DateTime? @map("lease_expires_at") @db.Timestamptz(6)
+  deadlineAt            DateTime  @map("deadline_at") @db.Timestamptz(6)
+  lastErrorCode         String?   @map("last_error_code") @db.VarChar(100)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt])
+  @@map("provider_revocation_jobs")
 }

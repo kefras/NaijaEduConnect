@@ -1,15 +1,18 @@
-
 import express from "express";
 import pino from "pino";
 import pinoHttp from "pino-http";
 
-import healthRoutes from "./routes/health.routes.js";
-import { env } from "./config/env.js";
+import authRoutes from "./routes/auth.routes.js";
 
-// Create the Express application
+import cookieParser from "cookie-parser";
+
+import healthRoutes from "./routes/health.routes.js";
+import availabilityRoutes from "./routes/availability.routes.js";
+import { env } from "./config/env.js";
+import AppError from "./utils/app-error.js";
+
 const app = express();
 
-// Create the application logger
 export const logger = pino({
   level: env.nodeEnv === "production" ? "info" : "debug",
   base: {
@@ -17,45 +20,59 @@ export const logger = pino({
     environment: env.nodeEnv,
   },
   timestamp: pino.stdTimeFunctions.isoTime,
+
+  redact: {
+    paths: [
+      'req.headers.cookie',
+      'req.headers["x-csrf-token"]',
+      'req.headers.authorization',
+    ],
+    censor: "[REDACTED]",
+  },
 });
 
-// Log incoming HTTP requests and outgoing responses
 app.use(pinoHttp({ logger }));
 
-// Parse incoming JSON request bodies
 app.use(express.json());
+app.use(cookieParser());
 
-// Root endpoint
 app.get("/", (req, res) => {
   res.status(200).json({
     message: "Welcome to the Booking Platform API",
   });
 });
 
-// Health-check endpoint
 app.use("/api/health", healthRoutes);
+app.use("/api/availability", availabilityRoutes);
+app.use("/api/auth", authRoutes);
 
-// Handle requests to unknown routes
-app.use((req, res) => {
-  res.status(404).json({
-    error: {
-      message: "Route not found",
-      statusCode: 404,
-    },
-  });
+// Standardized 404 response
+app.use((req, res, next) => {
+  next(new AppError(404, "NOT_FOUND", "Route not found"));
 });
 
-// Centralised error-handling middleware
+// Centralized error handler
 app.use((err, req, res, next) => {
-  logger.error({ err }, "Request failed");
+  if (res.headersSent) {
+    return next(err);
+  }
 
-  res.status(err.status || 500).json({
+  const statusCode = err.statusCode || 500;
+  const isOperationalError = err instanceof AppError;
+
+  logger.error(
+    { err, requestId: req.id },
+    "Request failed"
+  );
+
+  res.status(statusCode).json({
     error: {
+      code: isOperationalError ? err.code : "INTERNAL_SERVER_ERROR",
       message:
-        env.nodeEnv === "production"
-          ? "Internal server error"
-          : err.message,
-      statusCode: err.status || 500,
+        isOperationalError
+          ? err.message
+          : "Internal server error",
+      request_id: String(req.id),
     },
   });
 });
