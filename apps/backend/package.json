@@ -4,11 +4,13 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "seed:availability": "node scripts/seed-availability.js",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
-  },
+  "seed:availability": "node scripts/seed-availability.js",
+  "seed:courses": "node scripts/seed-courses.js",
+  "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
+  "start": "node src/server.js",
+  "dev": "node --watch src/server.js",
+  "validate:openapi": "node ./scripts/validate-openapi.js"
+},
   "keywords": [],
   "author": "",
   "license": "ISC",
@@ -19,12 +21,21 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "openid-client": "^6.9.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
     "jest": "^30.5.2",
     "prisma": "^7.10.1"
+  },
+  "overrides": {
+    "effect": "3.22.1",
+    "glob": "14.0.6",
+    "minimatch": "11.0.8"
   }
 }

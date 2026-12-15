@@ -22,6 +22,13 @@ enum BookingStatus {
   @@map("booking_status")
 }
 
+enum CourseType {
+  tertiary_subject
+  ondemand_course
+
+  @@map("course_type")
+}
+
 model Role {
   id    String @id @default(uuid()) @db.Uuid
   name  String @unique @db.VarChar(20)
@@ -42,10 +49,11 @@ model User {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  role         Role          @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  tutorProfile TutorProfile?
-  bookings     Booking[]     @relation("LearnerBookings")
-  sessions     Session[]
+  role          Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  tutorProfile  TutorProfile?
+  bookings      Booking[]      @relation("LearnerBookings")
+  sessions      Session[]
+  notifications Notification[] @relation("NotificationRecipient")
 
   @@unique([authIssuer, authSubject])
   @@index([roleId])
@@ -61,10 +69,59 @@ model TutorProfile {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user  User   @relation(fields: [userId], references: [id], onDelete: Restrict)
-  slots Slot[]
+  user    User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  slots   Slot[]
+  courses TutorCourse[]
 
   @@map("tutor_profiles")
+}
+
+model CourseCategory {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @db.VarChar(120)
+  slug        String     @unique @db.VarChar(140)
+  courseType  CourseType @map("course_type")
+  description String?    @db.Text
+  isActive    Boolean    @default(true) @map("is_active")
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  courses Course[]
+
+  @@index([courseType, isActive, sortOrder])
+  @@map("course_categories")
+}
+
+model Course {
+  id          String   @id @default(uuid()) @db.Uuid
+  categoryId  String   @map("category_id") @db.Uuid
+  name        String   @db.VarChar(160)
+  slug        String   @unique @db.VarChar(180)
+  description String?  @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category CourseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tutors   TutorCourse[]
+
+  @@index([categoryId, isActive, sortOrder])
+  @@map("courses")
+}
+
+model TutorCourse {
+  tutorProfileId String   @map("tutor_profile_id") @db.Uuid
+  courseId       String   @map("course_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tutorProfile TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Restrict)
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@id([tutorProfileId, courseId])
+  @@index([courseId])
+  @@map("tutor_courses")
 }
 
 model Slot {
@@ -92,8 +149,9 @@ model Booking {
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  slot    Slot @relation(fields: [slotId], references: [id], onDelete: Restrict)
-  learner User @relation("LearnerBookings", fields: [learnerId], references: [id], onDelete: Restrict)
+  slot          Slot           @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  learner       User           @relation("LearnerBookings", fields: [learnerId], references: [id], onDelete: Restrict)
+  notifications Notification[]
 
   @@index([learnerId, createdAt, id])
   @@index([slotId])
@@ -137,4 +195,44 @@ model ProviderRevocationJob {
 
   @@index([status, nextAttemptAt])
   @@map("provider_revocation_jobs")
+}
+
+model Notification {
+  id                String    @id @default(uuid()) @db.Uuid
+  bookingId         String    @map("booking_id") @db.Uuid
+  recipientId       String    @map("recipient_id") @db.Uuid
+  type              String    @db.VarChar(50)
+  channel           String    @db.VarChar(20)
+  status            String    @default("pending") @db.VarChar(20)
+  scheduledAt       DateTime  @map("scheduled_at") @db.Timestamptz(6)
+  nextAttemptAt     DateTime  @map("next_attempt_at") @db.Timestamptz(6)
+  sentAt            DateTime? @map("sent_at") @db.Timestamptz(6)
+  attempts          Int       @default(0)
+  claimToken        String?   @map("claim_token") @db.Uuid
+  leaseExpiresAt    DateTime? @map("lease_expires_at") @db.Timestamptz(6)
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(255)
+  lastError         String?   @map("last_error") @db.Text
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  recipient User    @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, recipientId, type, channel])
+  @@index([status, nextAttemptAt])
+  @@map("notifications")
+}
+
+model AuthTransaction {
+  id                    String    @id @default(uuid()) @db.Uuid
+  stateHash             String    @unique @map("state_hash") @db.VarChar(255)
+  nonceHash             String    @map("nonce_hash") @db.VarChar(255)
+  encryptedNonce        String    @map("encrypted_nonce") @db.Text
+  browserBindingHash    String    @map("browser_binding_hash") @db.VarChar(255)
+  encryptedCodeVerifier String    @map("encrypted_code_verifier") @db.Text
+  expiresAt             DateTime  @map("expires_at") @db.Timestamptz(6)
+  consumedAt            DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("auth_transactions")
 }

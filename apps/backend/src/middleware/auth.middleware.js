@@ -1,5 +1,6 @@
 
 import { validateSession } from "../services/session-validation.service.js";
+import { SESSION_COOKIE_NAME } from "../config/session-cookie.js";
 import AppError from "../utils/app-error.js";
 
 /**
@@ -12,7 +13,7 @@ export function createRequireAuth(
 ) {
   return async function requireAuth(req, res, next) {
     try {
-      const sessionToken = req.cookies?.booking_session;
+      const sessionToken = req.cookies?.[SESSION_COOKIE_NAME];
 
       if (!sessionToken) {
         throw new AppError(
