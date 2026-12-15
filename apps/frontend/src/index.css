@@ -1,0 +1,287 @@
+
+/* =========================================================
+   SIWES CONNECT — GLOBAL DESIGN SYSTEM
+   ---------------------------------------------------------
+   Purpose:
+   - Define reusable design tokens.
+   - Establish consistent typography and base styles.
+   - Provide accessible global defaults.
+   - Keep shared styles separate from component styles.
+   ========================================================= */
+
+
+/* ---------------------------------------------------------
+   1. FONT IMPORTS
+   --------------------------------------------------------- */
+
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+
+/* ---------------------------------------------------------
+   2. DESIGN TOKENS
+   --------------------------------------------------------- */
+
+:root {
+  /* Typography */
+  --font-body: "DM Sans", "Segoe UI", sans-serif;
+  --font-heading: "Manrope", "DM Sans", sans-serif;
+
+  /* Brand colours */
+  --navy: #153344;
+  --ink: #263b43;
+  --muted: #71817d;
+  --teal: #198b7c;
+  --teal-dark: #126f65;
+
+  /* Background colours */
+  --canvas: #f5f8f5;
+  --surface: #ffffff;
+  --background: #fafbf9;
+
+  /* Borders and separators */
+  --line: #e6ece8;
+  --line-strong: #d5e0da;
+
+  /* Feedback colours */
+  --success: #23845f;
+  --warning: #b7791f;
+  --danger: #c04444;
+
+  /* Spacing scale (4px base unit) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Border radius */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(21, 51, 68, 0.05);
+  --shadow-md: 0 8px 24px rgba(21, 51, 68, 0.08);
+  --shadow-lg: 0 20px 50px rgba(21, 51, 68, 0.12);
+
+  /* Layout */
+  --container-width: 1160px;
+  --page-gutter: 24px;
+
+  /* Motion */
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+  --transition-smooth: 300ms ease;
+
+  /* Accessibility */
+  --focus-ring: 0 0 0 3px rgba(25, 139, 124, 0.25);
+
+  /* Browser rendering */
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+
+  /* Smooth in-page navigation */
+  scroll-behavior: smooth;
+}
+
+
+/* ---------------------------------------------------------
+   3. BOX MODEL RESET
+   --------------------------------------------------------- */
+
+/* Make width and height calculations predictable. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Remove browser-specific default spacing. */
+html,
+body {
+  min-width: 320px;
+  margin: 0;
+  padding: 0;
+}
+
+/* Prevent horizontal overflow from disrupting layouts. */
+body {
+  min-height: 100vh;
+  background: var(--background);
+}
+
+/* Ensure React occupies the full available height. */
+#root {
+  min-height: 100vh;
+}
+
+
+/* ---------------------------------------------------------
+   4. TYPOGRAPHY DEFAULTS
+   --------------------------------------------------------- */
+
+body {
+  font-family: var(--font-body);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+/* Use the display font for headings and prominent titles. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin-top: 0;
+  font-family: var(--font-heading);
+  color: var(--navy);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Consistent paragraph spacing. */
+p {
+  margin-top: 0;
+}
+
+/* Remove default list spacing. */
+ul,
+ol {
+  margin-top: 0;
+}
+
+/* Keep links visually consistent with the design system. */
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Use the brand colour for selected text. */
+::selection {
+  color: #ffffff;
+  background: var(--teal);
+}
+
+
+/* ---------------------------------------------------------
+   5. FORM AND INTERACTIVE ELEMENTS
+   --------------------------------------------------------- */
+
+/* Form controls should inherit the application's typography. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* Improve touch interaction on mobile devices. */
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent buttons from inheriting inconsistent browser styles. */
+button {
+  cursor: pointer;
+}
+
+/* Ensure disabled controls communicate their state. */
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Prevent textareas from breaking their parent containers. */
+textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+
+/* ---------------------------------------------------------
+   6. ACCESSIBILITY AND KEYBOARD NAVIGATION
+   --------------------------------------------------------- */
+
+/* Visible focus indicator for keyboard users. */
+:focus-visible {
+  outline: 3px solid rgba(25, 139, 124, 0.45);
+  outline-offset: 3px;
+}
+
+/* Remove the default outline only when focus is not visible. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+
+/* ---------------------------------------------------------
+   7. RESPONSIVE MEDIA DEFAULTS
+   --------------------------------------------------------- */
+
+/* Prevent media elements from exceeding their containers. */
+img,
+picture,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+/* Images should preserve their aspect ratio. */
+img {
+  display: block;
+  height: auto;
+}
+
+
+/* ---------------------------------------------------------
+   8. REDUCED MOTION ACCESSIBILITY
+   --------------------------------------------------------- */
+
+/*
+  Respect operating-system accessibility preferences.
+  Users who request reduced motion should not experience
+  unnecessary transitions or smooth scrolling.
+*/
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ---------------------------------------------------------
+   9. SMALL-SCREEN DESIGN TOKEN ADJUSTMENTS
+   --------------------------------------------------------- */
+
+@media (max-width: 700px) {
+  :root {
+    --page-gutter: 18px;
+  }
+}

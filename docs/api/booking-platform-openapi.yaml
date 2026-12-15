@@ -3,8 +3,9 @@ info:
   title: SIWES Booking Platform API
   version: 0.2.1
   description: 'Contract-first design draft aligned with Cognito managed login and
-    backend-for-frontend browser sessions. No backend implementation or security testing
-    is implied. The server URL is a placeholder. The frontend and API share one origin.
+    backend-for-frontend browser sessions. Backend implementation is in progress. 
+    Implemented endpoints are covered by automated tests; security requirements must be verified independently before production release.
+    The server URL is a placeholder. The frontend and API share one origin.
     Cognito owns registration, email verification, password recovery and credential
     entry; passwords and provider tokens are never submitted to or returned by this
     API. Public registration provisions learner accounts only; admin role assignment
@@ -123,12 +124,13 @@ paths:
                 enum:
                 - /dashboard
               description: Fixed same-origin destination.
+            
             Set-Cookie: &id002
               schema:
                 type: string
-              description: 'Application session cookie: __Host-booking_session=<opaque>;
-                Secure; HttpOnly; SameSite=Lax; Path=/; no Domain. Clear with Max-Age=0
-                on logout. Multiple Set-Cookie header fields may be emitted.'
+              description: 'Application session cookie: booking_session=<opaque>;
+                HttpOnly; SameSite=Lax; Path=/; no Domain. Secure in production.
+                Clear with Max-Age=0 on logout.'
             Cache-Control: *id001
         '400':
           $ref: '#/components/responses/400'
@@ -138,6 +140,7 @@ paths:
           $ref: '#/components/responses/429'
         '503':
           $ref: '#/components/responses/503'
+
   /auth/csrf:
     get:
       tags:
@@ -1169,16 +1172,17 @@ paths:
         schema: *id003
       security:
       - sessionCookie: []
+
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: __Host-booking_session
+      name: booking_session
       description: Opaque random browser credential; database stores only its hash.
         Not a JWT. Server-side idle timeout 30 minutes, absolute lifetime 8 hours.
-        Renew identifier at authentication. Set Secure; HttpOnly; SameSite=Lax; Path=/
-        and no Domain.
+        Set HttpOnly; SameSite=Lax; Path=/ with no Domain. Secure is enabled
+        in production. Clear the cookie on logout.
     csrfToken:
       type: apiKey
       in: header
@@ -1186,6 +1190,7 @@ components:
       description: Session-bound synchronizer token from GET /auth/csrf. Required
         with session cookie on POST/PUT/DELETE operations. Also validate request Origin;
         do not log token.
+
   schemas:
     Error:
       type: object

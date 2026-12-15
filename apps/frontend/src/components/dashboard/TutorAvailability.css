@@ -1,0 +1,395 @@
+
+.ta-page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.ta-heading h1 {
+  margin: 10px 0;
+  color: #193642;
+  font-size: clamp(30px, 4vw, 42px);
+  letter-spacing: -1.5px;
+}
+
+.ta-heading p {
+  margin: 0;
+  color: #7b8b90;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.ta-eyebrow {
+  color: #168c7e;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.ta-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ta-stat-card,
+.ta-form-card,
+.ta-list-card {
+  background: #fff;
+  border: 1px solid #e7eeeb;
+  border-radius: 20px;
+}
+
+.ta-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px;
+}
+
+.ta-stat-icon,
+.ta-heading-icon,
+.ta-empty-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  color: #168c7e;
+  background: #e9f5f1;
+  border-radius: 14px;
+}
+
+.ta-stat-green {
+  color: #168c7e;
+  background: #e9f5f1;
+}
+
+.ta-stat-blue {
+  color: #527d9b;
+  background: #edf3f8;
+}
+
+.ta-stat-card strong {
+  display: block;
+  color: #193642;
+  font-size: 25px;
+}
+
+.ta-stat-card span:last-child {
+  color: #829096;
+  font-size: 13px;
+}
+
+.ta-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.ta-form-card,
+.ta-list-card {
+  min-width: 0;
+  padding: 26px;
+}
+
+.ta-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.ta-card-heading h2 {
+  margin: 8px 0 0;
+  color: #193642;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+
+.ta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ta-form > label:not(.ta-publish-option) {
+  margin-top: 6px;
+  color: #425a61;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ta-form input[type="datetime-local"] {
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  color: #193642;
+  background: #fff;
+  border: 1px solid #dfe8e4;
+  border-radius: 11px;
+  font: inherit;
+}
+
+.ta-form input:focus {
+  outline: 2px solid #b7e3d8;
+  border-color: #168c7e;
+}
+
+.ta-publish-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 12px 0;
+  padding: 15px;
+  background: #f6faf8;
+  border: 1px solid #e7eeeb;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.ta-publish-option input {
+  width: 17px;
+  height: 17px;
+  margin-top: 3px;
+  accent-color: #168c7e;
+}
+
+.ta-publish-option strong,
+.ta-publish-option small {
+  display: block;
+}
+
+.ta-publish-option strong {
+  color: #29434b;
+  font-size: 13px;
+}
+
+.ta-publish-option small {
+  margin-top: 5px;
+  color: #849196;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ta-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.ta-primary-button,
+.ta-cancel-button {
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ta-primary-button {
+  color: #fff;
+  background: #168c7e;
+  border: 1px solid #168c7e;
+}
+
+.ta-primary-button:hover {
+  background: #117568;
+}
+
+.ta-cancel-button {
+  color: #53666c;
+  background: #fff;
+  border: 1px solid #dfe8e4;
+}
+
+.ta-primary-button:disabled,
+.ta-cancel-button:disabled,
+.ta-refresh-button:disabled,
+.ta-slot-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ta-refresh-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  color: #168c7e;
+  background: #e9f5f1;
+  border: 0;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.ta-message {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ta-error {
+  color: #a33c3c;
+  background: #fff0ef;
+  border: 1px solid #f3d4d1;
+}
+
+.ta-success {
+  color: #16745f;
+  background: #eaf7f1;
+  border: 1px solid #d1eee1;
+}
+
+.ta-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 250px;
+  padding: 24px;
+  text-align: center;
+}
+
+.ta-empty-state h3 {
+  margin: 15px 0 7px;
+  color: #193642;
+  font-size: 18px;
+}
+
+.ta-empty-state p {
+  max-width: 330px;
+  margin: 0;
+  color: #849196;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ta-slot-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ta-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 19px 0;
+  border-bottom: 1px solid #edf1ef;
+}
+
+.ta-slot:first-child {
+  padding-top: 0;
+}
+
+.ta-slot:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ta-slot-main {
+  min-width: 0;
+}
+
+.ta-slot-date {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #193642;
+  font-size: 14px;
+}
+
+.ta-slot-date svg {
+  flex-shrink: 0;
+  color: #168c7e;
+}
+
+.ta-slot-time {
+  margin: 8px 0 10px;
+  color: #77878c;
+  font-size: 13px;
+}
+
+.ta-status,
+.ta-past-label {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 5px 9px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ta-status-published {
+  color: #16745f;
+  background: #eaf7f1;
+}
+
+.ta-status-draft {
+  color: #946b2e;
+  background: #fbf3e5;
+}
+
+.ta-past-label {
+  color: #6c777c;
+  background: #eff1f2;
+}
+
+.ta-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ta-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 0;
+  color: #168c7e;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ta-delete-button {
+  color: #c15c54;
+}
+
+@media (max-width: 1050px) {
+  .ta-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .ta-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .ta-form-card,
+  .ta-list-card {
+    padding: 19px;
+  }
+
+  .ta-slot {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ta-slot-actions {
+    justify-content: flex-start;
+  }
+}
